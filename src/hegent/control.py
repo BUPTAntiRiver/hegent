@@ -208,7 +208,41 @@ class ControlLoop:
         The one rule that matters: every path through this method ends with
         exactly one observation appended to the history.
         """
-        raise NotImplementedError("B12 loop.turn: fill this in (see BLANKS.md)")
+        messages = self.context.build(
+            state.task, state.plan, state.history, self.actions.specs()
+        )
+        model = self.route(state)
+        reply = model.complete(messages)
+        self._record(state, Message(role=Role.ASSISTANT, content=reply.text))
+
+        action = Action(tool="__parse_error__", args={}, thought="", raw=reply.text)
+        verdict = Verdict.deny("unparseable model reply")
+        try:
+            action = self.actions.parse(reply.text)
+            verdict = self.governance.check(action, state.step)
+            if verdict.allowed:
+                outcome = self.actions.dispatch(action)
+                observation = self.observations.from_tool_result(action.tool, outcome)
+            else:
+                observation = self.observations.from_repair(
+                    self.governance.repair(action, verdict)
+                )
+        except ActionParseError as exc:
+            observation = self.observations.from_repair(
+                f"{exc}\nReply with exactly one JSON object and nothing else."
+            )
+
+        self._record(state, Message(role=Role.USER, content=observation.render()))
+        return StepOutcome(
+            index=state.step,
+            model=reply.model,
+            thought=action.thought,
+            action=action,
+            observation=observation,
+            verdict=verdict,
+            prompt_tokens=reply.prompt_tokens,
+            completion_tokens=reply.completion_tokens,
+        )
 
     # ---------------------------------------------------------------- B13 ---
     def should_stop(self, state: LoopState, outcome: StepOutcome) -> bool:
@@ -229,7 +263,21 @@ class ControlLoop:
         whole budget on one rejected action. Pick a rule you can defend, e.g.
         three denials or identical failing calls in a row.
         """
-        raise NotImplementedError("B13 loop.should_stop: fill this in (see BLANKS.md)")
+        recent = state.outcomes[-3:]
+        if len(recent) == 3 and all(not outcome.verdict.allowed for outcome in recent):
+            return True
+
+        if len(state.outcomes) >= 2:
+            previous, last = state.outcomes[-2:]
+            repeated = (
+                previous.action.tool == last.action.tool
+                and previous.action.args == last.action.args
+                and not (previous.observation.ok and last.observation.ok)
+            )
+            if repeated:
+                return True
+
+        return False
 
     # ---------------------------------------------------------------- B14 ---
     def route(self, state: LoopState) -> Model:
@@ -248,4 +296,7 @@ class ControlLoop:
         only requirement is that the loop cannot tell which model answered --
         every model returns a ModelReply and nothing more.
         """
-        raise NotImplementedError("B14 loop.route: fill this in (see BLANKS.md)")
+        if len(self.models) == 1:
+            return self.models[0]
+        # Default split: the first model plans, the last one executes the plan.
+        return self.models[0] if state.step == 0 else self.models[-1]
