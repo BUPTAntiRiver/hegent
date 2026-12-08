@@ -68,14 +68,19 @@ class ContextManager:
         for spec in specs:
             properties = spec.parameters.get("properties", {})
             required = set(spec.parameters.get("required", []))
-            args = ", ".join(
-                f"{name}{'*' if name in required else ''}" for name in properties
-            ) or "(no arguments)"
+            args = (
+                ", ".join(
+                    f"{name}{'*' if name in required else ''}" for name in properties
+                )
+                or "(no arguments)"
+            )
             lines.append(f"- {spec.name}({args}): {spec.description}")
         return "\n".join(lines)
 
     # ---------------------------------------------------------------- B03 ---
-    def build_system(self, task: str, plan: Sequence[str], specs: Sequence[ToolSpec]) -> Message:
+    def build_system(
+        self, task: str, plan: Sequence[str], specs: Sequence[ToolSpec]
+    ) -> Message:
         """Compose the one system message for this turn.
 
         Contract:
@@ -86,7 +91,18 @@ class ContextManager:
           * keep it stable across turns except for the plan -- a changing
             prefix throws away the model's prompt cache.
         """
-        raise NotImplementedError("B03 ctx.build_system: fill this in (see BLANKS.md)")
+        # raise NotImplementedError("B03 ctx.build_system: fill this in (see BLANKS.md)")
+        if plan:
+            plan_text = "\n".join(f"{i + 1}. {step}" for i, step in enumerate(plan))
+        else:
+            plan_text = "(none yet)"
+
+        content = (
+            SYSTEM_TEMPLATE.replace("$TOOLS", self.tool_catalog(specs))
+            .replace("$TASK", task)
+            .replace("$PLAN", plan_text)
+        )
+        return Message(role=Role.SYSTEM, content=content)
 
     # ---------------------------------------------------------------- B04 ---
     def build(
@@ -106,7 +122,12 @@ class ContextManager:
           * never return a system message from the history -- the history is
             body only, so compaction can drop it wholesale.
         """
-        raise NotImplementedError("B04 ctx.build: fill this in (see BLANKS.md)")
+        # raise NotImplementedError("B04 ctx.build: fill this in (see BLANKS.md)")
+        system = self.build_system(task, plan, specs)
+        history = [h for h in history if h.role != Role.SYSTEM]
+        if self.estimate_tokens([system] + list(history)) > self.budget_tokens:
+            history = self.compact(history)
+        return [system] + list(history)
 
     # ---------------------------------------------------------------- B05 ---
     def compact(self, history: Sequence[Message]) -> list[Message]:
@@ -124,4 +145,14 @@ class ContextManager:
         Summarising with the model is also valid here and is what production
         harnesses do; the offline variant must not need a model call.
         """
-        raise NotImplementedError("B05 ctx.compact: fill this in (see BLANKS.md)")
+        # raise NotImplementedError("B05 ctx.compact: fill this in (see BLANKS.md)")
+        keep = max(1, self.recent_keep)
+        if len(history) <= keep:
+            return list(history)
+        dropped = history[:-keep]
+        recent = list(history[-keep:])
+        note = Message(
+            role=Role.USER,
+            content=f"Content compacted: {len(dropped)} earlier messages omitted.",
+        )
+        return [note, *recent]
