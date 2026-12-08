@@ -85,7 +85,24 @@ class Governance:
         is outside the workspace /tmp/run; write under the workspace instead"
         -- not an error code. ``repair`` rebuilds it from this reason.
         """
-        raise NotImplementedError("B10 gov.check: fill this in (see BLANKS.md)")
+        if self.tool_names and action.tool not in self.tool_names:
+            available = ", ".join(sorted(self.tool_names))
+            return Verdict.deny(f"unknown tool {action.tool!r}; available tools: {available}")
+        if step >= self.max_steps:
+            return Verdict.deny("step budget exhausted; call finish with the best answer you have")
+        for argument in PATH_TOOLS.get(action.tool, ()):
+            raw = action.args.get(argument)
+            if raw is not None and not self._inside_workspace(str(raw)):
+                return Verdict.deny(
+                    f"{action.tool} path {raw!r} resolves outside the workspace "
+                    f"{self.workspace}; use a path inside the workspace"
+                )
+        if action.tool == "shell":
+            command = str(action.args.get("command", "")).lower()
+            for rule in self.shell_denylist:
+                if rule.lower() in command:
+                    return Verdict.deny(f"command matches the deny rule {rule!r}")
+        return Verdict.allow()
 
     # ---------------------------------------------------------------- B11 ---
     def repair(self, action: Action, verdict: Verdict) -> str:
@@ -101,7 +118,11 @@ class Governance:
 
         Called only for denied actions; an allowed action takes the tool path.
         """
-        raise NotImplementedError("B11 gov.repair: fill this in (see BLANKS.md)")
+        return (
+            f"{action.tool} was refused: {verdict.reason}. "
+            f"The workspace root is {self.workspace}; pick a path inside it or a different "
+            "tool, and do not repeat the refused call unchanged."
+        )
 
     # ----------------------------------------------------------------------
     def check_observation(self, outcome: ToolOutcome) -> Verdict:
