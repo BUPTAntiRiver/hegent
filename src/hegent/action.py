@@ -90,7 +90,56 @@ class ActionInterface:
 
         Do not use a bare ``json.loads(text)``: it fails on every real reply.
         """
-        raise NotImplementedError("B06 act.parse: fill this in (see BLANKS.md)")
+        cleaned = re.sub(r"```(?:json|JSON)?", "", text).strip()
+        start = cleaned.find("{")
+        if start == -1:
+            raise ActionParseError(
+                "no JSON object in reply; reply with exactly one object like "
+                '{"thought": "...", "tool": "...", "args": {...}}'
+            )
+        depth = 0
+        in_string = False
+        escaped = False
+        end = -1
+        for index in range(start, len(cleaned)):
+            char = cleaned[index]
+            if in_string:
+                if escaped:
+                    escaped = False
+                elif char == "\\":
+                    escaped = True
+                elif char == '"':
+                    in_string = False
+                continue
+            if char == '"':
+                in_string = True
+            elif char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+                if depth == 0:
+                    end = index
+                    break
+        if end == -1:
+            raise ActionParseError("unbalanced braces in reply; the JSON object was never closed")
+        try:
+            payload = json.loads(cleaned[start : end + 1])
+        except json.JSONDecodeError as exc:
+            raise ActionParseError(
+                f"reply was not valid JSON ({exc.msg}); fix the object syntax"
+            ) from exc
+        if not isinstance(payload, dict):
+            raise ActionParseError("the action must be a JSON object")
+        tool = payload.get("tool")
+        if not isinstance(tool, str) or not tool.strip():
+            raise ActionParseError('the action needs a non-empty "tool" string')
+        args = payload.get("args", {}) or {}
+        if not isinstance(args, dict):
+            raise ActionParseError('"args" must be a JSON object')
+        thought = payload.get("thought", "")
+        if not isinstance(thought, str):
+            thought = str(thought)
+        return Action(tool=tool.strip(), args=args, thought=thought, raw=text)
 
     # ---------------------------------------------------------------- B07 ---
     def dispatch(self, action: Action) -> ToolOutcome:
@@ -106,4 +155,20 @@ class ActionInterface:
 
         A crash in a tool must never cancel the run. That is the harness's job.
         """
-        raise NotImplementedError("B07 act.dispatch: fill this in (see BLANKS.md)")
+        spec = self.registry.get(action.tool)
+        if spec is None:
+            available = ", ".join(self.registry.names())
+            return ToolOutcome(
+                ok=False, output=f"unknown tool {action.tool!r}; available: {available}"
+            )
+        problem = self._validate(spec, action.args)
+        if problem:
+            return ToolOutcome(ok=False, output=f"invalid arguments for {action.tool}: {problem}")
+        try:
+            return spec.fn(action.args)
+        except Exception as exc:
+            return ToolOutcome(
+                ok=False,
+                output=f"tool {action.tool!r} failed: {type(exc).__name__}: {exc}",
+                data={"exception": type(exc).__name__},
+            )
