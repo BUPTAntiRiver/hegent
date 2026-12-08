@@ -117,7 +117,19 @@ class StateStore:
         This is the difference between an agent that produces output and one
         that produces evidence.
         """
-        raise NotImplementedError("B08 store.save_artifact: fill this in (see BLANKS.md)")
+        pure = Path(name)
+        if not name or pure.is_absolute() or ".." in pure.parts:
+            raise ValueError(f"artifact name must be a relative path inside the run: {name!r}")
+        target = self.artifacts_dir / pure
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(data, bytes):
+            target.write_bytes(data)
+        else:
+            target.write_text(str(data), encoding="utf-8")
+        self.append(
+            {"t": "artifact", "name": name, "path": str(target.relative_to(self.dir))}
+        )
+        return target
 
     # ---------------------------------------------------------------- B09 ---
     def load_latest(self) -> ResumeState:
@@ -133,4 +145,23 @@ class StateStore:
 
         Resuming should be indistinguishable from never having crashed.
         """
-        raise NotImplementedError("B09 store.load_latest: fill this in (see BLANKS.md)")
+        state = ResumeState()
+        for event in self.events():
+            kind = event.get("t")
+            if kind == "message":
+                message = Message(
+                    role=Role(event["role"]),
+                    content=event.get("content") or "",
+                    name=event.get("name"),
+                )
+                state.history.append(message)
+                if not state.task and message.role is Role.USER:
+                    state.task = message.content
+            elif kind == "step":
+                state.step += 1
+            elif kind == "plan":
+                state.plan = [str(step) for step in event.get("steps") or []]
+            elif kind == "finish":
+                state.finished = True
+                state.answer = event.get("answer")
+        return state
