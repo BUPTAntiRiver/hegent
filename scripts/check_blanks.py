@@ -155,7 +155,7 @@ def render_markdown() -> str:
     add("")
     add("## After the last blank")
     add("")
-    add("1. `pytest -q` -- the contract tests stop reporting `xfail`.")
+    add("1. `pytest -q` -- the contract tests stop reporting `xfail` and start reporting `xpass`.")
     add("2. `python examples/run_demo.py --offline` -- the loop runs with a scripted model.")
     add("3. `python -m hegent \"list the files here\"` -- now with a real model.")
     add("4. Break something on purpose: shorten `context_budget_tokens`, deny a tool, raise")

@@ -1,8 +1,9 @@
 """Contract tests for the blanks.
 
 While a blank is unfilled its test reports ``xfail`` (the stub raises
-``NotImplementedError``). Implement the function and the same test passes --
-or fails with the assertion you actually need to fix.
+``NotImplementedError``). Implement the function and the same test reports
+``xpass`` (``X``); if your implementation violates the contract you get a real
+failure carrying the assertion you need to fix.
 
 The tests encode the *contract*, not one blessed implementation: any behaviour
 that satisfies the docstring is free to pass.

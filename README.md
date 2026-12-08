@@ -95,7 +95,9 @@ pytest -q                         # contract tests: xfail = still blank
    **Done when**.
 2. Fill them in order, B01 → B14. The order is the order data flows through the
    harness, so every blank you finish unblocks the next.
-3. After each one, `pytest -q`: the matching test flips from `xfail` to `pass`.
+3. After each one, `pytest -q`: the matching test flips from `xfail` to
+   `xpass` (`X`). Non-strict, so the suite stays green; a real failure means the
+   implementation violates the contract.
 4. When all fourteen are done, `python examples/run_demo.py --offline` runs the
    whole loop against a scripted model, then try a real task.
 

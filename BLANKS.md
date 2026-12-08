@@ -197,7 +197,7 @@ story of the harness.
 
 ## After the last blank
 
-1. `pytest -q` -- the contract tests stop reporting `xfail`.
+1. `pytest -q` -- the contract tests stop reporting `xfail` and start reporting `xpass`.
 2. `python examples/run_demo.py --offline` -- the loop runs with a scripted model.
 3. `python -m hegent "list the files here"` -- now with a real model.
 4. Break something on purpose: shorten `context_budget_tokens`, deny a tool, raise
