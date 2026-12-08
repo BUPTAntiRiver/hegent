@@ -14,6 +14,8 @@ Two invariants the rest of the harness relies on:
 
 from __future__ import annotations
 
+import typing_extensions
+
 from .types import Observation, ToolOutcome
 
 
@@ -34,7 +36,12 @@ class ObservationInterface:
         This single function is the cheapest context-engineering win in the
         whole harness: the difference between a 4 KB observation and a 4 MB one.
         """
-        raise NotImplementedError("B01 obs.clip: fill this in (see BLANKS.md)")
+        # raise NotImplementedError("B01 obs.clip: fill this in (see BLANKS.md)")
+        if not limit:
+            limit = self.char_limit
+        if len(text) > limit:
+            return text[: limit // 2] + text[-limit // 2 :]
+        return text
 
     # ---------------------------------------------------------------- B02 ---
     def from_tool_result(self, tool: str, outcome: ToolOutcome) -> Observation:
@@ -51,7 +58,17 @@ class ObservationInterface:
 
         Do not put the raw payload in ``summary``.
         """
-        raise NotImplementedError("B02 obs.from_tool_result: fill this in (see BLANKS.md)")
+        # raise NotImplementedError(
+        #     "B02 obs.from_tool_result: fill this in (see BLANKS.md)"
+        # )
+        return Observation(
+            kind="tool_result",
+            summary=self.clip(outcome.output)
+            + f"\ntool: {tool}, exit code: {outcome.exit_code}",
+            ok=outcome.ok,
+            raw=outcome,
+            meta={"tool name": tool, "exit code": outcome.exit_code},
+        )
 
     # ----------------------------------------------------------------------
     def from_user(self, text: str) -> Observation:
